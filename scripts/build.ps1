@@ -29,4 +29,6 @@ if ($LASTEXITCODE) { throw 'Tests failed.' }
 $bin = Join-Path $root 'bin'
 New-Item -ItemType Directory -Path $bin -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $build "$Configuration\PinyinModePortable.exe") -Destination $bin
+Copy-Item -LiteralPath (Join-Path $build "$Configuration\StopPinyinMode.exe") -Destination (Join-Path $root 'StopPinyinMode.exe')
 Write-Output "Build and tests passed. Executable: $bin\PinyinModePortable.exe"
+Write-Output "Close tool: $root\StopPinyinMode.exe"

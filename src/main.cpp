@@ -36,6 +36,7 @@ HWND previousTop{}, previousFocus{};
 HKL previousLayout{};
 std::wstring previousSnapshot;
 NOTIFYICONDATAW tray{sizeof(NOTIFYICONDATAW)};
+bool trayAdded{};
 const wchar_t* mode(ime::Mode m) {
     return m == ime::Mode::Native ? L"Chinese" :
         m == ime::Mode::Alphanumeric ? L"English" : L"Unknown";
@@ -84,6 +85,7 @@ HWND focus_of(HWND top) {
     return tid && GetGUIThreadInfo(tid, &g) && g.hwndFocus ? g.hwndFocus : top;
 }
 void update_tray() {
+    if (!trayAdded) return;
     swprintf_s(tray.szTip, L"拼音模式测试：%s；目标 %s",
         policy.enabled ? (policy.contextSuspended ? L"当前窗口暂缓" : L"同步开启") : L"只读诊断", mode(policy.desired));
     Shell_NotifyIconW(NIM_MODIFY, &tray);
@@ -279,7 +281,8 @@ LRESULT CALLBACK wndproc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     }
     if (message == WM_CLOSE) { DestroyWindow(hwnd); return 0; }
     if (message == WM_DESTROY) {
-        KillTimer(hwnd, 1); Shell_NotifyIconW(NIM_DELETE, &tray);
+        KillTimer(hwnd, 1);
+        if (trayAdded) Shell_NotifyIconW(NIM_DELETE, &tray);
         PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, message, w, l);
@@ -294,9 +297,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     selfPid = GetCurrentProcessId();
     if (!open_log()) return 3;
     bool snapshotOnly = wcsstr(commandLine, L"--snapshot") != nullptr;
+    const bool noTray = wcsstr(commandLine, L"--show-tray") == nullptr ||
+        wcsstr(commandLine, L"--no-tray") != nullptr;
     // Even --sync waits for an explicit Ctrl+Space before there is any target.
     policy.enabled = wcsstr(commandLine, L"--sync") != nullptr && !snapshotOnly;
-    log(L"START version=0.2.2 enabled=%d target=Unknown (waiting for Ctrl+Space) logs=%s; no registry/autostart; upstream=3a6d311",
+    log(L"START version=0.2.3 enabled=%d target=Unknown (waiting for Ctrl+Space) logs=%s; no registry/autostart; upstream=3a6d311",
         policy.enabled, logpath.c_str());
     if (snapshotOnly) { tick(); std::fclose(logfile); return 0; }
     WNDCLASSW wc{}; wc.hInstance = instance; wc.lpfnWndProc = wndproc; wc.lpszClassName = kClass;
@@ -308,10 +313,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP; tray.uCallbackMessage = kTray;
     tray.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wcscpy_s(tray.szTip, L"拼音模式便携测试（只读诊断）");
-    if (!Shell_NotifyIconW(NIM_ADD, &tray)) {
-        log(L"ERROR cannot create exit tray icon; refusing to remain resident");
-        DestroyWindow(window); std::fclose(logfile); return 6;
+    if (!noTray) {
+        trayAdded = Shell_NotifyIconW(NIM_ADD, &tray) != FALSE;
+        if (!trayAdded) {
+            log(L"ERROR cannot create exit tray icon; refusing to remain resident");
+            DestroyWindow(window); std::fclose(logfile); return 6;
+        }
     }
+    log(L"TRAY registered=%d; hidden-mode=%d", trayAdded, noTray);
     hookReady = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (hookReady) {
         hookThread = CreateThread(nullptr, 0, observe_keyboard, nullptr, 0, &hookThreadId);

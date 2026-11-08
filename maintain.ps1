@@ -4,6 +4,7 @@ $taskRoot = $PSScriptRoot
 $exe = Join-Path $taskRoot 'bin\PinyinModePortable.exe'
 $pauseFlag = Join-Path $taskRoot 'paused.flag'
 $logPath = Join-Path $taskRoot 'logs\watchdog.log'
+$pidPath = Join-Path $taskRoot 'logs\watchdog.pid'
 $env:TEMP = Join-Path $taskRoot 'temp'
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Path (Split-Path -Parent $logPath), $env:TEMP -Force | Out-Null
@@ -25,6 +26,7 @@ function Find-SyncProcess {
 try {
     try { $ownsMutex = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $ownsMutex = $true }
     if (-not $ownsMutex) { return }
+    Set-Content -LiteralPath $pidPath -Value $PID -Encoding utf8
     if ($Resume -and (Test-Path -LiteralPath $pauseFlag)) {
         Remove-Item -LiteralPath $pauseFlag -Force
     }
@@ -37,7 +39,7 @@ try {
                 Start-Sleep -Seconds 15
                 continue
             }
-            $syncProcess = Start-Process -FilePath $exe -ArgumentList '--sync' -WorkingDirectory $taskRoot -WindowStyle Hidden -PassThru
+            $syncProcess = Start-Process -FilePath $exe -ArgumentList '--sync --no-tray' -WorkingDirectory $taskRoot -WindowStyle Hidden -PassThru
             Write-WatchdogLog "LAUNCH application PID=$($syncProcess.Id); waiting for user's Ctrl+Space selection"
         } else {
             Write-WatchdogLog "ATTACH existing application PID=$($syncProcess.Id)"
@@ -62,6 +64,11 @@ try {
     try { Write-WatchdogLog "ERROR $($_.Exception.Message)" } catch {}
     exit 1
 } finally {
+    if ($ownsMutex -and (Test-Path -LiteralPath $pidPath)) {
+        if ((Get-Content -LiteralPath $pidPath -Raw).Trim() -eq [string]$PID) {
+            Remove-Item -LiteralPath $pidPath -Force
+        }
+    }
     if ($ownsMutex) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }
