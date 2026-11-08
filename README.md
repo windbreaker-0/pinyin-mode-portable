@@ -23,7 +23,7 @@ Windows 11 新版微软拼音的跨窗口中英文模式同步工具。使用 **
 pwsh -NoProfile -File .\scripts\build.ps1
 ```
 
-构建脚本会寻找 PATH 或 Visual Studio 安装中的 CMake，编译 x64 Release 并运行 21 项策略/回归检查。输出为 `bin/PinyinModePortable.exe`。没有 PowerShell 7 时也可以用 Windows PowerShell 运行该脚本。
+构建脚本会寻找 PATH 或 Visual Studio 安装中的 CMake，编译 x64 Release 并运行 28 项策略/回归检查。输出为 `bin/PinyinModePortable.exe`。没有 PowerShell 7 时也可以用 Windows PowerShell 运行该脚本。
 
 也可以手动构建：
 
@@ -45,7 +45,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `stop.cmd` | 停止守护和程序，本次会话不再自动重开 |
 | `diagnose.cmd` | 先停止同步，再启动只读诊断 |
 | 托盘“退出” | 使用守护时，约 2 秒后自动重开 |
-| 安全暂停 | 仅暂停同步；守护不会强行解除 |
+| 自动保护暂缓 | 仅暂缓异常窗口；切回正常输入上下文自动恢复 |
 
 单独运行 `bin/PinyinModePortable.exe` 默认只读；添加 `--sync` 开启同步；`--stop` 退出。不要同时运行多个安装位置的副本。
 
@@ -64,7 +64,7 @@ pwsh -NoProfile -File .\scripts\install-autostart.ps1
 - 被动键盘钩子在独立线程观察 Ctrl / Shift / Alt / Win / 空格，不吞键，不保存输入文字。
 - 中英文转换状态通过目标焦点窗口的 IMM/TSF 兼容接口读取。
 - 新版拼音英文状态使用与手动切换一致的精确 `0`。早期保留 `0x400` 的写法在测试环境中不能持续保持英文。
-- 焦点稳定约 1.2 秒后若出现未识别手势的模式变化，自动暂停同步；每个上下文最多自动写入五次。
+- 焦点稳定约 1.2 秒后若出现未识别手势的模式变化，仅暂缓当前上下文；切换窗口或主动 Ctrl+空格后重新启用，不改变全局开关。每个上下文最多自动写入五次。Snipaste 的 QWindowToolSaveBits 截图覆盖层会被跳过。
 - 不切换旧版微软拼音，不删除输入法或用户数据，不自动提权、不注入 DLL。
 - 日志在 `logs/`，配置状态在内存中，临时文件在 `temp/`。项目的本机日志、构建产物和启动快捷方式不纳入 Git。
 - 约 50 ms 的轮询以及跨进程调用会产生生效延迟，不能保证切换焦点后的第一键绝对正确。
@@ -77,3 +77,8 @@ pwsh -NoProfile -File .\scripts\install-autostart.ps1
 ## 许可证和来源
 
 MIT，详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。上游源码已按固定提交包含在仓库中，构建不需要下载依赖。
+
+
+## 0.2.2 修正
+
+本机后续日志发现 Snipaste 截图覆盖层拒绝 IME 写入，旧版因此全局暂停。0.2.2 将保护范围限制在当前输入上下文，并跳过已识别的截图覆盖层；保留用户目标，返回正常输入窗口时自动继续。手动暂停仍由用户控制。28 项策略与回归检查通过，真实截图前后回归仍待验证。

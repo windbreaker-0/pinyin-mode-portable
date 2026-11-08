@@ -46,5 +46,18 @@ int main() {
         "Pinyin English must match manual exact zero, not retained 0x400");
     check(pinyin_conversion(M::Native, 0x408) == 0x409,
         "Chinese restoration preserves the other existing flags");
-    std::puts("PASS: intent-policy (21 checks)");
+    p.enabled = true;
+    p.context(20000);
+    p.suspend_context();
+    check(!p.restore(M::Alphanumeric, true, false, 20100), "rejected context is left alone");
+    check(p.enabled, "one rejected context must not disable global synchronization");
+    p.context(21000);
+    check(p.restore(M::Alphanumeric, true, false, 21100), "next input context automatically resumes synchronization");
+    p.suspend_context();
+    p.manual(21110);
+    check(p.restore(M::Alphanumeric, true, false, 21500), "explicit gesture can rearm a suspended context");
+    check(is_capture_overlay(L"Snipaste.exe", L"Qt624QWindowToolSaveBits"), "known capture overlay is skipped");
+    check(!is_capture_overlay(L"snipaste.exe", L"Qt624QWindow"), "Snipaste normal windows remain eligible");
+    check(!is_capture_overlay(L"other.exe", L"Qt624QWindowToolSaveBits"), "other Qt programs are not blanket excluded");
+    std::puts("PASS: intent-policy (28 checks)");
 }

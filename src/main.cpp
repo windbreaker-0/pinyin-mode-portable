@@ -29,6 +29,7 @@ Policy policy;
 std::atomic<bool> shiftHeld{}, ctrlHeld{}, altHeld{}, winHeld{};
 bool spaceGesture{};
 bool forceApply{};
+bool skipContext{};
 unsigned long long nextWrite{};
 DWORD selfPid{};
 HWND previousTop{}, previousFocus{};
@@ -84,7 +85,7 @@ HWND focus_of(HWND top) {
 }
 void update_tray() {
     swprintf_s(tray.szTip, L"拼音模式测试：%s；目标 %s",
-        policy.enabled ? L"同步开启" : L"只读诊断", mode(policy.desired));
+        policy.enabled ? (policy.contextSuspended ? L"当前窗口暂缓" : L"同步开启") : L"只读诊断", mode(policy.desired));
     Shell_NotifyIconW(NIM_MODIFY, &tray);
 }
 // The hook inspects only shortcut/control events, never stores text and never
@@ -159,9 +160,14 @@ void tick() {
         previousTop = top; previousFocus = focus; previousLayout = layout;
         policy.context(now); nextWrite = now + 80; forceApply = false;
         wchar_t cls[256]{}; GetClassNameW(focus, cls, 256);
+        const auto executable = process_name(top);
+        skipContext = is_capture_overlay(executable.c_str(), cls);
         log(L"CONTEXT app=%s top=%p focus=%p tid=%lu class=%s hkl=%p",
-            process_name(top).c_str(), top, focus, tid, cls, layout);
+            executable.c_str(), top, focus, tid, cls, layout);
+        if (skipContext) log(L"SKIP screenshot capture overlay; keep the global user target for the next input context");
+        update_tray();
     }
+    if (skipContext) return;
     // A plain English layout and other languages remain under Windows control.
     if (LOWORD(reinterpret_cast<ULONG_PTR>(layout)) != 0x0804) return;
     const auto s = ime::query_state(focus);
@@ -181,10 +187,10 @@ void tick() {
         focus != focus_of(top)) return;
     bool modifiers = shiftHeld || ctrlHeld || altHeld || winHeld;
     if (policy.unexplained_change(s.mode, s.valid, modifiers, now)) {
-        // If shortcut observation ever fails again, do not keep fighting the
-        // user's typing. Unknown changes outside focus settling pause sync.
-        policy.enabled = false;
-        log(L"PAUSED unrecognized mode change outside focus settling; no corrective write; user may re-enable from tray");
+        // A target rejecting IME input must not disable all other applications.
+        // Keep this context alone until focus changes or an explicit gesture.
+        policy.suspend_context();
+        log(L"CONTEXT_SUSPENDED unrecognized or rejected mode change; no more writes here; other input contexts remain enabled");
         update_tray();
         return;
     }
@@ -261,6 +267,7 @@ LRESULT CALLBACK wndproc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
             policy.enabled = true; policy.attempts = 0; policy.manualUntil = 0;
         } else if (cmd == kReapply) {
             if (policy.enabled && policy.desired != ime::Mode::Unknown) {
+                policy.contextSuspended = false;
                 policy.attempts = 0; forceApply = true;
             }
         } else if (cmd == kLog) {
@@ -289,7 +296,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     bool snapshotOnly = wcsstr(commandLine, L"--snapshot") != nullptr;
     // Even --sync waits for an explicit Ctrl+Space before there is any target.
     policy.enabled = wcsstr(commandLine, L"--sync") != nullptr && !snapshotOnly;
-    log(L"START version=0.2.1 enabled=%d target=Unknown (waiting for Ctrl+Space) logs=%s; no registry/autostart; upstream=3a6d311",
+    log(L"START version=0.2.2 enabled=%d target=Unknown (waiting for Ctrl+Space) logs=%s; no registry/autostart; upstream=3a6d311",
         policy.enabled, logpath.c_str());
     if (snapshotOnly) { tick(); std::fclose(logfile); return 0; }
     WNDCLASSW wc{}; wc.hInstance = instance; wc.lpfnWndProc = wndproc; wc.lpszClassName = kClass;
